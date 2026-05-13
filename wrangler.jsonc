@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "random-reminder",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-03-20",
+  // account_id is read from CLOUDFLARE_ACCOUNT_ID env var or .dev.vars — do not hardcode here
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "REMINDER_AGENT",
+        "class_name": "RandomReminderAgent"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RandomReminderAgent"]
+    }
+  ],
+  "triggers": {
+    "crons": ["0 8-20 * * *"]
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  }
+}

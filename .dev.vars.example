@@ -1,0 +1,16 @@
+# Local development secrets — copy to .dev.vars and fill in real values
+
+# Cloudflare account configuration
+CLOUDFLARE_ACCOUNT_ID=your_cloudflare_account_id_here
+
+# Webhook endpoint for sending SMS messages
+WEBHOOK_URL=https://your-webhook-host/v2/send
+
+# Sender phone number (E.164 format)
+SENDER_NUMBER=+1xxxxxxxxxx
+
+# Recipient phone numbers (comma-separated, E.164 format)
+RECIPIENT_NUMBERS=+1xxxxxxxxxx
+
+# Secret token required on the /trigger endpoint
+TRIGGER_SECRET=your-secure-random-token-here
