@@ -9,7 +9,7 @@
     "cf-typegen": "wrangler types"
   },
   "dependencies": {
-    "agents": "^0.0.45"
+    "agents": "^0.3.10"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250320.0",
