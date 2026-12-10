@@ -3,14 +3,18 @@
 # Cloudflare account configuration
 CLOUDFLARE_ACCOUNT_ID=your_cloudflare_account_id_here
 
-# Webhook endpoint for sending SMS messages
-WEBHOOK_URL=https://your-webhook-host/v2/send
+# Signal gateway base URL (also set as a wrangler var for production)
+SIGNAL_API_URL=https://signal-cli.shahnet.work
 
-# Sender phone number (E.164 format)
-SENDER_NUMBER=+1xxxxxxxxxx
-
-# Recipient phone numbers (comma-separated, E.164 format)
-RECIPIENT_NUMBERS=+1xxxxxxxxxx
+# Cloudflare Access service token for the signal-cli gateway.
+# Production binds these from the account Secrets Store (see wrangler.jsonc
+# secrets_store_secrets); locally, create dev copies with:
+#   npx wrangler secrets-store secret create <STORE-ID> --name <NAME> --scopes workers
+#   (omit --remote so the values land in the local dev store)
+SIGNAL_ACCESS_CLIENT_ID=your_access_client_id
+SIGNAL_ACCESS_CLIENT_SECRET=your_access_client_secret
+SIGNAL_SENDER=+1xxxxxxxxxx
+SIGNAL_RECIPIENT=+1xxxxxxxxxx
 
 # Secret token required on the /trigger endpoint
 TRIGGER_SECRET=your-secure-random-token-here

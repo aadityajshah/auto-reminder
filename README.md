@@ -1,6 +1,6 @@
 # random-reminder
 
-A Cloudflare Worker that sends randomized love and appreciation reminders via SMS webhook. Built with the [Cloudflare Agents SDK](https://developers.cloudflare.com/agents/) using a Durable Object for persistent state.
+A Cloudflare Worker that sends randomized love and appreciation reminders via Signal. Built with the [Cloudflare Agents SDK](https://developers.cloudflare.com/agents/) using a Durable Object for persistent state, and delivers through the [signal-cli-gateway](https://signal-cli.shahnet.work) Access-gated API.
 
 ---
 
@@ -13,7 +13,8 @@ The worker runs a **3-day rolling window** system:
 3. If a new window is needed, it schedules **1–3 reminders** at random times within the window
 4. Each reminder is delivered only during **9 AM–7 PM Eastern Time**
 5. Reminders are spaced at least **12 hours apart**
-6. A random message is selected from a hardcoded list and POSTed to the configured webhook
+6. A random message is selected from a hardcoded list and sent via Signal through the
+   [signal-cli-gateway](https://signal-cli.shahnet.work) (`POST /v2/send`)
 
 ### State
 
@@ -59,23 +60,30 @@ cp .dev.vars.example .dev.vars
 | Variable | Description |
 |---|---|
 | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account ID |
-| `WEBHOOK_URL` | SMS webhook endpoint (e.g. `https://srapi.shahnet.work/v2/send`) |
-| `SENDER_NUMBER` | Sender phone number in E.164 format (e.g. `+1xxxxxxxxxx`) |
-| `RECIPIENT_NUMBERS` | Comma-separated recipient numbers in E.164 format |
+| `SIGNAL_API_URL` | Signal gateway base URL (`https://signal-cli.shahnet.work`) |
+| `SIGNAL_ACCESS_CLIENT_ID` | Cloudflare Access client id for the gateway |
+| `SIGNAL_ACCESS_CLIENT_SECRET` | Cloudflare Access client secret for the gateway |
+| `SIGNAL_SENDER` | Linked Signal number (sender) in E.164 format |
+| `SIGNAL_RECIPIENT` | Recipient number in E.164 format |
 | `TRIGGER_SECRET` | Bearer token required on the `/trigger` endpoint |
 
-### Production secrets (Wrangler)
+### Production secrets (Cloudflare Secrets Store)
 
-Set secrets in production using `wrangler secret put`:
+Reminders are sent through the [signal-cli-gateway](https://github.com/aadityajshah/signal-cli-gateway)
+Access-gated API (`POST /v2/send`). Production binds the gateway credentials from
+the **account Secrets Store** (`secrets_store_secrets` in `wrangler.jsonc`), the
+same store log-hub and signal-repo-notify use — no per-Worker secrets to set:
 
-```bash
-wrangler secret put WEBHOOK_URL
-wrangler secret put SENDER_NUMBER
-wrangler secret put RECIPIENT_NUMBERS
-wrangler secret put TRIGGER_SECRET
-```
+| Binding | Store secret | Purpose |
+|---|---|---|
+| `SIGNAL_ACCESS_CLIENT_ID` | same name | `CF-Access-Client-Id` header |
+| `SIGNAL_ACCESS_CLIENT_SECRET` | same name | `CF-Access-Client-Secret` header |
+| `SIGNAL_SENDER` | same name | sender number in the request body |
+| `SIGNAL_RECIPIENT` | same name | recipient number in the request body |
 
-The `CLOUDFLARE_ACCOUNT_ID` is read automatically from the environment by Wrangler — no need to set it as a secret.
+`SIGNAL_API_URL` is a plain wrangler var (`vars` in `wrangler.jsonc`).
+`TRIGGER_SECRET` stays a per-Worker secret (`wrangler secret put TRIGGER_SECRET`) —
+it authenticates this worker's own `/trigger` endpoint.
 
 ---
 
@@ -147,14 +155,17 @@ Fires at the top of every hour from 8 AM to 8 PM UTC. The agent's internal logic
 
 ## Webhook Payload
 
-The worker POSTs to `WEBHOOK_URL` with the following JSON body:
+The worker POSTs to `SIGNAL_API_URL/v2/send` with the following JSON body:
 
 ```json
 {
   "message": "❤️Reminder!  - <reminder text>",
-  "number": "<SENDER_NUMBER>",
-  "recipients": ["<RECIPIENT_NUMBERS>"]
+  "number": "<SIGNAL_SENDER>",
+  "recipients": ["<SIGNAL_RECIPIENT>"]
 }
 ```
 
-The `Authorization: Bearer <TRIGGER_SECRET>` header is included on all webhook calls.
+Authentication uses the two Cloudflare Access headers (`CF-Access-Client-Id`,
+`CF-Access-Client-Secret`) from the Secrets Store bindings — never
+`TRIGGER_SECRET`, which only guards this worker's `/trigger` endpoint. The send
+timeout is 60 s to cover the gateway container's 15–45 s cold start after idle.

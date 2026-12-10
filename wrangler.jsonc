@@ -25,5 +25,14 @@
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
-  }
+  },
+  "vars": {
+    "SIGNAL_API_URL": "https://signal-cli.shahnet.work"
+  },
+  "secrets_store_secrets": [
+    { "binding": "SIGNAL_ACCESS_CLIENT_ID", "store_id": "96f87cdfd4004d21ae3d7e8d3332b4f7", "secret_name": "SIGNAL_ACCESS_CLIENT_ID" },
+    { "binding": "SIGNAL_ACCESS_CLIENT_SECRET", "store_id": "96f87cdfd4004d21ae3d7e8d3332b4f7", "secret_name": "SIGNAL_ACCESS_CLIENT_SECRET" },
+    { "binding": "SIGNAL_SENDER", "store_id": "96f87cdfd4004d21ae3d7e8d3332b4f7", "secret_name": "SIGNAL_SENDER" },
+    { "binding": "SIGNAL_RECIPIENT", "store_id": "96f87cdfd4004d21ae3d7e8d3332b4f7", "secret_name": "SIGNAL_RECIPIENT" }
+  ]
 }

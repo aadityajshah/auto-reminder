@@ -37,10 +37,65 @@ interface ReminderState {
   scheduledTimes: number[]; // Array of scheduled reminder timestamps (ms)
 }
 
+// Gateway request shape: POST /v2/send on the signal-cli Cloudflare
+// Container, authenticated with Cloudflare Access service-token headers.
+const SIGNAL_SEND_TIMEOUT_MS = 60_000; // covers 15-45s container cold start
+
 interface WebhookPayload {
   message: string;
   number: string;
   recipients: string[];
+}
+
+async function sendSignalMessage(
+  env: Env,
+  message: string,
+  timeoutMs: number
+): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const [clientId, clientSecret, sender, recipient] = await Promise.all([
+    env.SIGNAL_ACCESS_CLIENT_ID?.get(),
+    env.SIGNAL_ACCESS_CLIENT_SECRET?.get(),
+    env.SIGNAL_SENDER?.get(),
+    env.SIGNAL_RECIPIENT?.get(),
+  ]);
+  if (!clientId || !clientSecret || !sender || !recipient) {
+    return {
+      ok: false,
+      error: "Missing Secrets Store bindings: SIGNAL_ACCESS_CLIENT_ID, SIGNAL_ACCESS_CLIENT_SECRET, SIGNAL_SENDER, or SIGNAL_RECIPIENT",
+    };
+  }
+
+  const payload: WebhookPayload = {
+    message,
+    number: sender,
+    recipients: [recipient],
+  };
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${env.SIGNAL_API_URL}/v2/send`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "CF-Access-Client-Id": clientId,
+        "CF-Access-Client-Secret": clientSecret,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      return { ok: false, status: response.status, error: `signal gateway returned ${response.status}` };
+    }
+    return { ok: true, status: response.status };
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      return { ok: false, error: `signal gateway timed out after ${timeoutMs}ms` };
+    }
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 export class RandomReminderAgent extends Agent<Env, ReminderState> {
@@ -338,63 +393,24 @@ export class RandomReminderAgent extends Agent<Env, ReminderState> {
   }
 
   /**
-   * Send reminder webhook
+   * Send a reminder through the signal-cli gateway
    */
   @unstable_callable()
   async sendReminder(payload: { scheduledTime: number }) {
-    const webhookUrl = this.env.WEBHOOK_URL;
-    const senderNumber = this.env.SENDER_NUMBER;
-    const recipientNumbers = this.env.RECIPIENT_NUMBERS
-      ? this.env.RECIPIENT_NUMBERS.split(",").map((n) => n.trim())
-      : [];
-
-    if (!webhookUrl || !senderNumber || recipientNumbers.length === 0) {
-      console.error("Missing required env vars: WEBHOOK_URL, SENDER_NUMBER, or RECIPIENT_NUMBERS");
-      return;
-    }
-
     const message = this.getRandomMessage();
-    const webhookPayload: WebhookPayload = {
-      message: `❤️Reminder!  - ${message}`,
-      number: senderNumber,
-      recipients: recipientNumbers,
-    };
-
     console.log(
       `Sending reminder at ${new Date().toISOString()}: ${message}`
     );
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 second timeout
-
-      const response = await fetch(webhookUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "authorization": `Bearer ${this.env.TRIGGER_SECRET ?? ""}`,
-          "User-Agent": "random-reminder-worker/1.0",
-        },
-        body: JSON.stringify(webhookPayload),
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        console.error(
-          `Webhook failed: ${response.status} ${response.statusText}`
-        );
-        // Could implement retry logic here
-      } else {
-        console.log(`Webhook sent successfully: ${response.status}`);
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        console.error(`Webhook timeout: Request to ${WEBHOOK_URL} timed out after 5 seconds`);
-      } else {
-        console.error(`Webhook error:`, error);
-      }
+    const result = await sendSignalMessage(
+      this.env,
+      `❤️Reminder!  - ${message}`,
+      SIGNAL_SEND_TIMEOUT_MS
+    );
+    if (!result.ok) {
+      console.error(`Reminder send failed: ${result.error}`);
+    } else {
+      console.log(`Reminder sent successfully: ${result.status}`);
     }
 
     // Update state
@@ -521,61 +537,23 @@ export default {
 
       if (isTest) {
         // Send immediate test reminder directly from worker
-        const webhookUrl = env.WEBHOOK_URL;
-        const senderNumber = env.SENDER_NUMBER;
-        const recipientNumbers = env.RECIPIENT_NUMBERS
-          ? env.RECIPIENT_NUMBERS.split(",").map((n) => n.trim())
-          : [];
-
-        if (!webhookUrl || !senderNumber || recipientNumbers.length === 0) {
+        const message = REMINDER_MESSAGES[Math.floor(Math.random() * REMINDER_MESSAGES.length)];
+        const result = await sendSignalMessage(
+          env,
+          `❤️Reminder!  - ${message}`,
+          SIGNAL_SEND_TIMEOUT_MS
+        );
+        if (!result.ok) {
+          console.error("Test trigger failed:", result.error);
           return new Response(
-            JSON.stringify({ success: false, error: "Missing required env vars: WEBHOOK_URL, SENDER_NUMBER, or RECIPIENT_NUMBERS" }),
+            JSON.stringify({ success: false, error: result.error }),
             { headers: { "Content-Type": "application/json" }, status: 500 }
           );
         }
-
-        try {
-          const message = REMINDER_MESSAGES[Math.floor(Math.random() * REMINDER_MESSAGES.length)];
-          const webhookPayload = {
-            message: `❤️Reminder!  - ${message}`,
-            number: senderNumber,
-            recipients: recipientNumbers,
-          };
-
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-          const response = await fetch(webhookUrl, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "authorization": `Bearer ${env.TRIGGER_SECRET ?? ""}`,
-              "User-Agent": "random-reminder-worker/1.0",
-            },
-            body: JSON.stringify(webhookPayload),
-            signal: controller.signal,
-          });
-
-          clearTimeout(timeoutId);
-
-          if (!response.ok) {
-            return new Response(
-              JSON.stringify({ success: false, error: `Webhook failed: ${response.status}` }),
-              { headers: { "Content-Type": "application/json" }, status: 500 }
-            );
-          }
-
-          return new Response(
-            JSON.stringify({ success: true, message: "Test reminder sent", sent: message }),
-            { headers: { "Content-Type": "application/json" }, status: 200 }
-          );
-        } catch (error) {
-          console.error("Test trigger failed:", error);
-          return new Response(
-            JSON.stringify({ success: false, error: `Test reminder failed: ${error}` }),
-            { headers: { "Content-Type": "application/json" }, status: 500 }
-          );
-        }
+        return new Response(
+          JSON.stringify({ success: true, message: "Test reminder sent", sent: message }),
+          { headers: { "Content-Type": "application/json" }, status: 200 }
+        );
       }
 
       // Regular trigger - use RPC to invoke scheduling logic directly
